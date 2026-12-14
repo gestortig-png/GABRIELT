@@ -89,6 +89,13 @@ h3 small{font-family:var(--sans);font-size:12px;font-weight:600;color:var(--mute
 .chip{flex:none;padding:9px 14px;border-radius:999px;border:1px solid var(--line);background:#fff;font-size:13.5px;font-weight:600;color:rgba(45,22,16,.8);white-space:nowrap}
 .chip.on{background:var(--cocoa);border-color:var(--cocoa);color:var(--cream)}
 .chip em{font-style:normal;opacity:.6;margin-left:4px}
+.cat{font-size:13px;color:var(--muted);white-space:nowrap}
+.vf{background:#fff;border:1px solid var(--gold);border-radius:16px;padding:12px 14px;margin-top:12px}
+.vf .in{margin-top:6px}
+.vf p{margin:8px 0 0;font-size:13px;color:var(--muted)}
+.vf p b{color:var(--cocoa)}
+.vc .cmb{margin:6px 0 0;font-size:13px;color:var(--muted)}
+.vc .cmb b{color:var(--cocoa)}
 .big{display:flex;align-items:center;justify-content:center;gap:8px;min-height:52px;padding:0 18px;border-radius:15px;background:var(--cocoa);color:var(--cream);font-weight:700;font-size:15px;width:100%}
 .big:active{transform:scale(.985)}
 .big.wa{background:var(--wa);color:#fff}
@@ -262,7 +269,8 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catc
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
 const cli = (id) => db.clientes.find((c) => c.id === id);
-const total = (v) => v.itens.reduce((a, i) => a + i.q * i.p, 0);
+const soma = (v) => v.itens.reduce((a, i) => a + i.q * i.p, 0);
+const total = (v) => (typeof v.final === 'number' ? v.final : soma(v));
 const pago = (v) => v.pags.reduce((a, p) => a + p.v, 0);
 const saldo = (v) => Math.max(0, total(v) - pago(v));
 function situ(v) {
@@ -284,6 +292,7 @@ function resumo(id) {
 }
 const devedores = () => db.clientes.map((c) => ({ c, r: resumo(c.id) })).filter((x) => x.r.s > 0).sort((a, b) => rank(b.r.pior) - rank(a.r.pior));
 const itensTxt = (v) => v.itens.map((i) => `${i.q}x ${i.n}`).join(', ');
+const FORMAS = ['Pix', 'Dinheiro', 'Cartão', 'Permuta'];
 const ETAPA = { pedir: 'A pedir', pedido: 'Pedido feito', chegou: 'Chegou', entregue: 'Entregue' };
 
 let undo = null;
@@ -312,7 +321,7 @@ function msgCobranca(c) {
 }
 function msgResumo(v) {
   const c = cli(v.cli); const s = saldo(v); const p = pago(v);
-  const L = [`Oi${c ? ', ' + prim(c.nome) : ''}! Anotei aqui o seu pedido:`, '', ...v.itens.map((i) => `• ${i.q}x ${i.n}: ${R(i.q * i.p)}`), '', `Total: ${R(total(v))}`];
+  const L = [`Oi${c ? ', ' + prim(c.nome) : ''}! Anotei aqui o seu pedido:`, '', ...v.itens.map((i) => `• ${i.q}x ${i.n}: ${R(i.q * i.p)}`), '', ...(typeof v.final === 'number' ? [`No catálogo: ${R(soma(v))}`, `Valor combinado: ${R(v.final)}`] : [`Total: ${R(total(v))}`])];
   if (!s) L.push('Pago ✅');
   else if (p) L.push(`Pago agora: ${R(p)}`, `Falta: ${R(s)}${v.venc ? ` (combinado para ${fd(v.venc)})` : ''}`);
   else L.push(`Fica para ${v.venc ? fd(v.venc) : 'a data combinada'}.`);
@@ -458,10 +467,12 @@ function vCli() {
 /* ---------- nova venda ---------- */
 let nv = null;
 function abrirNova(id) {
-  nv = { cli: id || null, novo: false, novoNome: '', novoFone: '', busCli: '', busProd: '', itens: [], enc: false, pag: null, parte: '', forma: 'Pix', venc: addDias(hoje(), 15), obs: '', erro: '' };
+  nv = { cli: id || null, novo: false, novoNome: '', novoFone: '', busCli: '', busProd: '', itens: [], final: '', enc: false, pag: null, parte: '', forma: 'Pix', venc: addDias(hoje(), 15), obs: '', erro: '' };
   abrir(sNova);
 }
-const nvTot = () => nv.itens.reduce((a, i) => a + i.q * i.p, 0);
+const nvSoma = () => nv.itens.reduce((a, i) => a + i.q * i.p, 0);
+const nvTot = () => (String(nv.final).trim() !== '' ? parseR(nv.final) : nvSoma());
+function nvDif() { const s = nvSoma(), t = nvTot(); if (String(nv.final).trim() === '' || t === s) return `Preço de catálogo: <b>${R(s)}</b>`; const d = t - s; return `Catálogo ${R(s)} · ${d < 0 ? 'desconto' : 'acréscimo'} de <b>${R(Math.abs(d))}</b>`; }
 function maisVendidos() {
   const cont = {};
   for (const v of db.vendas) for (const i of v.itens) cont[i.n] = (cont[i.n] || 0) + i.q;
@@ -494,7 +505,7 @@ function nvItens() {
   return nv.itens.map((it, ix) => `<div class="it">
     <div class="nm">${it.livre ? `<input data-i="nvN" data-ix="${ix}" value="${esc(it.n)}" placeholder="Nome do item">` : esc(it.n)}</div>
     <div class="qty"><button type="button" data-a="nvQ" data-ix="${ix}" data-d="-1" aria-label="Diminuir">−</button><span>${it.q}</span><button type="button" data-a="nvQ" data-ix="${ix}" data-d="1" aria-label="Aumentar">+</button></div>
-    <label class="pz">R$ <input data-i="nvP" data-ix="${ix}" value="${it.p ? num(it.p) : ''}" inputmode="decimal" placeholder="0,00" aria-label="Preço de cada"> cada</label>
+    ${it.livre ? `<label class="pz">R$ <input data-i="nvP" data-ix="${ix}" value="${it.p ? num(it.p) : ''}" inputmode="decimal" placeholder="0,00" aria-label="Preço de cada"> cada</label>` : `<span class="cat">${R(it.p)} cada · catálogo</span>`}
     <span class="sub" id="nvSub${ix}">${R(it.q * it.p)}</span></div>`).join('');
 }
 function limiteAviso() {
@@ -519,17 +530,20 @@ function sNova() {
     <div id="nvProdSug">${nvProdSug()}</div>
     <div id="nvItens">${nvItens()}</div>
     <button class="lk add" type="button" data-a="nvAvulso">+ Item que não está na lista</button>
+    ${nv.itens.length ? `<div class="vf"><label class="lb" style="margin:0">Valor que o cliente vai pagar</label>
+      <input class="in" data-i="nvFinal" value="${esc(nv.final)}" inputmode="decimal" placeholder="${num(nvSoma())} (catálogo)" aria-label="Valor combinado">
+      <p id="nvDif">${nvDif()}</p>${String(nv.final).trim() !== '' ? `<button class="lk" type="button" data-a="nvCatalogo">usar o preço de catálogo</button>` : ''}</div>` : ''}
     <label class="lb">3. Entrega</label>
     <div class="seg seg2">${seg('nvEnc', '0', !nv.enc, 'Entreguei agora')}${seg('nvEnc', '1', nv.enc, 'Encomenda')}</div>
     <label class="lb">4. Pagamento</label>
     <div class="seg seg3">${seg('nvPag', 'pago', nv.pag === 'pago', 'Pagou')}${seg('nvPag', 'fiado', nv.pag === 'fiado', 'Fiado', 'f1')}${seg('nvPag', 'parte', nv.pag === 'parte', 'Pagou parte')}</div>
     ${nv.pag === 'parte' ? `<label class="sl">Quanto pagou agora?</label><input class="in" data-i="nvParte" value="${esc(nv.parte)}" inputmode="decimal" placeholder="R$ 0,00">` : ''}
-    ${nv.pag && nv.pag !== 'fiado' ? `<label class="sl">Como pagou?</label><div class="chips">${['Pix', 'Dinheiro', 'Cartão'].map((f) => chip('nvForma', f, nv.forma === f, f)).join('')}</div>` : ''}
+    ${nv.pag && nv.pag !== 'fiado' ? `<label class="sl">Como pagou?</label><div class="chips">${FORMAS.map((f) => chip('nvForma', f, nv.forma === f, f)).join('')}</div>` : ''}
     ${nv.pag && nv.pag !== 'pago' ? `<label class="sl">Combinou de pagar quando?</label><div class="chips">${vencs.map(([t, d]) => chip('nvVenc', d, nv.venc === d, `${t} <em>${fd(d)}</em>`)).join('')}</div><input class="in" type="date" data-i="nvVencD" value="${nv.venc}" aria-label="Outra data">${limiteAviso()}` : ''}
     <label class="lb">Observação <small>(opcional)</small></label>
     <input class="in" data-i="nvObs" value="${esc(nv.obs)}" placeholder="Ex.: setor, presente, sabor preferido" autocomplete="off">
     ${nv.erro ? `<div class="err">${esc(nv.erro)}</div>` : ''}
-    </div><div class="foot"><div><small>Total</small><b id="nvTot">${R(nvTot())}</b></div><button class="big" type="button" data-a="nvSalvar">${ic('check')} Salvar</button></div>`;
+    </div><div class="foot"><div><small>A pagar</small><b id="nvTot">${R(nvTot())}</b></div><button class="big" type="button" data-a="nvSalvar">${ic('check')} Salvar</button></div>`;
 }
 function salvarNova() {
   const err = (m) => { nv.erro = m; reSheet(); const f = $('#sheet .f'); if (f) f.scrollTop = f.scrollHeight; };
@@ -541,6 +555,7 @@ function salvarNova() {
   if (!temCli && nv.pag !== 'pago') return err('Fiado precisa de um cliente. Escolha ou cadastre o nome.');
   if (!temCli && nv.enc) return err('Encomenda precisa de um cliente.');
   const tot = nvTot(); const parte = parseR(nv.parte);
+  if (tot <= 0) return err('O valor a pagar precisa ser maior que zero. Se foi tudo em permuta, deixe o valor e marque Pagou › Permuta.');
   if (nv.pag === 'parte' && (parte <= 0 || parte >= tot)) return err(`O valor pago deve ser maior que zero e menor que ${R(tot)}.`);
   if (nv.pag !== 'pago' && !nv.venc) return err('Escolha a data combinada para pagar.');
   let id = null;
@@ -550,6 +565,7 @@ function salvarNova() {
       cid = uid(); db.clientes.push({ id: cid, nome: nv.novoNome.trim(), fone: digits(nv.novoFone), obs: '', criado: hoje() });
     }
     const v = { id: uid(), cli: cid || null, data: hoje(), criado: new Date().toISOString(), itens: nv.itens.map((i) => ({ n: String(i.n).trim(), q: i.q, p: i.p })), pags: [], venc: null, enc: nv.enc ? { e: 'pedir' } : null, obs: nv.obs.trim() };
+    if (tot !== nvSoma()) v.final = tot;
     if (nv.pag === 'pago') v.pags.push({ d: hoje(), v: tot, f: nv.forma });
     if (nv.pag === 'parte') v.pags.push({ d: hoje(), v: parte, f: nv.forma });
     if (nv.pag !== 'pago') v.venc = nv.venc;
@@ -574,6 +590,7 @@ function cardVenda(v) {
   const s = saldo(v), p = pago(v), st = situ(v);
   return `<article class="vc"><div class="vch"><b>${fd(v.data)}</b>${v.enc ? `<span class="et e-${v.enc.e}">${ETAPA[v.enc.e]}</span>` : ''}<span class="vt">${R(total(v))}</span></div>
     <ul>${v.itens.map((i) => `<li>${i.q}x ${esc(i.n)}<span>${R(i.q * i.p)}</span></li>`).join('')}</ul>
+    ${typeof v.final === 'number' ? `<p class="cmb">Catálogo ${R(soma(v))} · valor combinado <b>${R(v.final)}</b></p>` : ''}
     ${v.obs ? `<p class="obs">${esc(v.obs)}</p>` : ''}
     ${p ? `<p class="pg">Pago ${R(p)} ${v.pags.map((x) => `<small>· ${fd(x.d)} ${esc(x.f)} ${R(x.v)}</small>`).join(' ')}</p>` : ''}
     ${s ? `<div class="vcf"><span class="t-${st.k}">Falta ${R(s)} · ${esc(st.t)}</span><label class="dt">mudar data<input type="date" data-c="venc" data-id="${v.id}" value="${v.venc || ''}"></label></div>` : ''}
@@ -602,7 +619,7 @@ function sReceber() {
     <input class="in bigin" data-i="rcValor" value="${esc(rc.valor)}" inputmode="decimal" aria-label="Valor recebido">
     <div class="chips" style="justify-content:center;margin-top:10px">${chip('rcTudo', '', parseR(rc.valor) === r.s, 'Tudo · ' + R(r.s))}</div>
     <label class="lb">Como recebeu?</label>
-    <div class="chips">${['Pix', 'Dinheiro', 'Cartão'].map((f) => chip('rcForma', f, rc.forma === f, f)).join('')}</div>
+    <div class="chips">${FORMAS.map((f) => chip('rcForma', f, rc.forma === f, f)).join('')}</div>
     <p class="note">Se ${esc(prim(c.nome))} pagar só uma parte, o valor abate primeiro as compras mais antigas.</p>
     ${rc.erro ? `<div class="err">${esc(rc.erro)}</div>` : ''}
     </div><div class="foot"><button class="big" type="button" data-a="rcOk">${ic('check')} Confirmar recebimento</button></div>`;
@@ -771,6 +788,7 @@ const A = {
   nvPag: (el) => { nv.pag = el.dataset.v; nv.erro = ''; reSheet(); },
   nvForma: (el) => { nv.forma = el.dataset.v; reSheet(); },
   nvVenc: (el) => { nv.venc = el.dataset.v; reSheet(); },
+  nvCatalogo: () => { nv.final = ''; reSheet(); },
   nvSalvar: () => salvarNova()
 };
 document.addEventListener('click', (e) => {
@@ -788,7 +806,8 @@ document.addEventListener('input', (e) => {
     nvParte: () => { nv.parte = v; }, nvObs: () => { nv.obs = v; },
     nvVencD: () => { if (v) nv.venc = v; },
     nvN: () => { nv.itens[+el.dataset.ix].n = v; },
-    nvP: () => { const ix = +el.dataset.ix; nv.itens[ix].p = parseR(v); $('#nvTot').textContent = R(nvTot()); const s = $('#nvSub' + ix); if (s) s.textContent = R(nv.itens[ix].q * nv.itens[ix].p); },
+    nvFinal: () => { nv.final = v; $('#nvTot').textContent = R(nvTot()); const d = $('#nvDif'); if (d) d.innerHTML = nvDif(); },
+    nvP: () => { const ix = +el.dataset.ix; nv.itens[ix].p = parseR(v); $('#nvTot').textContent = R(nvTot()); const dd = $('#nvDif'); if (dd) dd.innerHTML = nvDif(); const s = $('#nvSub' + ix); if (s) s.textContent = R(nv.itens[ix].q * nv.itens[ix].p); },
     rcValor: () => { rc.valor = v; },
     ecNome: () => { ec.nome = v; }, ecFone: () => { ec.fone = v; }, ecObs: () => { ec.obs = v; },
     cfNome: () => { cf.nome = v; }, cfPix: () => { cf.pix = v; }, cfPixNome: () => { cf.pixNome = v; }, cfLimite: () => { cf.limite = parseR(v); }
